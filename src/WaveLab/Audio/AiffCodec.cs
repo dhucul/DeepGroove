@@ -97,7 +97,7 @@ public static class AiffCodec
                 // carried — kept verbatim and written back. Discarding it is what forced an
                 // imported AIFF to be saved somewhere else so its metadata could not be destroyed.
                 string id = RiffMetadata.IdFromBig(chunkId);
-                if (chunkSize <= RiffMetadata.MaximumChunkBytes)
+                if (metadata.ShouldRead(id, chunkSize))
                 {
                     stream.Position = chunkStart;
                     metadata.Add(id, reader.ReadBytes((int)chunkSize));
@@ -157,7 +157,7 @@ public static class AiffCodec
             // Ancillary chunks now survive, so a classic AIFF can be written back over itself.
             // An AIFF-C still cannot: the writer produces classic AIFF PCM, so saving in place
             // would replace the container as well as the audio, and that is a different file.
-            RequiresSaveAs = compressedContainer,
+            RequiresSaveAs = compressedContainer || metadata.SkippedAncillaryData,
             Title = Path.GetFileName(path),
             Riff = metadata,
             DiscSignalState = DiscSignalMetadata.Read(metadata),
@@ -220,7 +220,11 @@ public static class AiffCodec
         RiffMetadata metadata = DiscSignalMetadata.Write(
             doc.Riff is { IsAiff: true } carried ? carried : RiffMetadata.ForAiff(),
             doc.DiscSignalState);
-        if (markers is { Count: > 0 })
+        if (markers is { Count: 0 })
+        {
+            metadata.Remove("MARK");
+        }
+        else if (markers is { Count: > 0 })
         {
             var marks = new List<BroadcastMetadata.CuePoint>(markers.Count);
             for (int i = 0; i < markers.Count; i++)
@@ -335,13 +339,14 @@ public static class AiffCodec
         int framesPerBlock = Math.Max(1, Math.Min(frames, targetBlockBytes / blockAlign));
         var block = new byte[framesPerBlock * blockAlign];
 
-        for (int frameOffset = 0; frameOffset < frames; frameOffset += framesPerBlock)
+        for (int frameOffset = 0; frameOffset < frames;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int blockFrames = Math.Min(framesPerBlock, frames - frameOffset);
             FillBlock(reader, block, blockFrames * blockAlign);
             Decode(block, bits, channels, blockFrames, frameOffset, floatingPoint, littleEndian,
                 unsigned8Bit, destination, cancellationToken);
+            frameOffset += blockFrames;
         }
 
         cancellationToken.ThrowIfCancellationRequested();

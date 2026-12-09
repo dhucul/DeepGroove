@@ -77,7 +77,12 @@ public static class WavCodec
         uint form = br.ReadUInt32();
         bool rf64 = form is IdRf64 or IdBw64;
         if (form != IdRiff && !rf64) throw new InvalidDataException("Not a RIFF file.");
-        br.ReadUInt32(); // RIFF size; 0xFFFFFFFF in an RF64 file, whose real size is in ds64
+        uint size32 = br.ReadUInt32();
+        if (rf64 && size32 != uint.MaxValue)
+            throw new InvalidDataException("Missing RF64 size sentinel.");
+        long formEnd = rf64 ? fs.Length : 8L + size32;
+        if (formEnd < 12 || formEnd > fs.Length)
+            throw new InvalidDataException("Invalid RIFF extent.");
         if (br.ReadUInt32() != IdWave) throw new InvalidDataException("Not a WAVE file.");
 
         ushort format = 0, channels = 0, bits = 0;
@@ -87,11 +92,16 @@ public static class WavCodec
         long dataSize = 0;
         Ds64? ds64 = null;
         var metadata = new RiffMetadata();
+        bool requiresSaveAs = false;
 
-        while (fs.Position + 8 <= fs.Length)
+        while (fs.Position < formEnd)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (formEnd - fs.Position < 8)
+                throw new InvalidDataException("Incomplete RIFF chunk header.");
             uint chunkId = br.ReadUInt32();
+            if (rf64 && ds64 == null && chunkId != IdDs64)
+                throw new InvalidDataException("The first RF64 chunk must be ds64.");
             uint declaredSize = br.ReadUInt32();
 
             // ds64 is required to come first, so by the time an escaped size is met it is known.
@@ -102,9 +112,11 @@ public static class WavCodec
             if (chunkSize < 0) throw new InvalidDataException("The WAV contains a negative chunk size.");
 
             long chunkStart = fs.Position;
+            if (chunkSize > formEnd - chunkStart)
+                throw new InvalidDataException("The chunk exceeds the WAVE form.");
             long chunkEnd = checked(chunkStart + chunkSize);
             long nextChunk = checked(chunkEnd + (chunkSize & 1));
-            if (chunkEnd > fs.Length || nextChunk > fs.Length)
+            if (nextChunk > formEnd)
                 throw new InvalidDataException("The WAV contains a truncated chunk.");
 
             if (chunkId == IdDs64)
@@ -112,6 +124,9 @@ public static class WavCodec
                 if (!rf64) throw new InvalidDataException("A plain RIFF file cannot carry a ds64 chunk.");
                 if (ds64 != null) throw new InvalidDataException("The RF64 file has more than one ds64 chunk.");
                 ds64 = ReadDs64(br, chunkSize);
+                if (ds64.RiffSize > fs.Length - 8 || ds64.RiffSize < nextChunk - 8)
+                    throw new InvalidDataException("Invalid ds64 RIFF extent.");
+                formEnd = 8 + ds64.RiffSize;
             }
             else if (chunkId == IdFmt)
             {
@@ -134,7 +149,8 @@ public static class WavCodec
                         throw new InvalidDataException("The extensible WAV format extension is truncated.");
 
                     ushort validBits = br.ReadUInt16();
-                    br.ReadUInt32(); // channel mask
+                    uint channelMask = br.ReadUInt32();
+                    requiresSaveAs |= channelMask != 0 || validBits != bits;
                     byte[] subFormatBytes = br.ReadBytes(16);
                     if (subFormatBytes.Length != 16)
                         throw new InvalidDataException("The extensible WAV subformat GUID is truncated.");
@@ -144,12 +160,11 @@ public static class WavCodec
                         : subFormat == IeeeFloatSubFormat
                             ? FormatIeeeFloat
                             : throw new InvalidDataException($"Unsupported extensible WAV subformat {subFormat}.");
-                    // Reduced-valid-bit PCM is left-aligned in its container and
-                    // needs a different decoder/scaling path. Reject it instead
-                    // of silently interpreting padding bits as signal.
-                    if (validBits != bits)
-                        throw new InvalidDataException(
-                            "Extensible WAV valid bits must match the container size.");
+                    // Valid PCM is left aligned with zero padding, so scaling by
+                    // the full container width preserves the normalized amplitude.
+                    if (validBits == 0 || validBits > bits ||
+                        (format == FormatIeeeFloat && validBits != bits))
+                        throw new InvalidDataException("Invalid extensible WAV sample precision.");
                 }
             }
             else if (chunkId == IdData)
@@ -166,7 +181,7 @@ public static class WavCodec
                 // field-recorder notes on every save, and is the reason a file opened here could
                 // not be written back over itself.
                 string id = RiffMetadata.IdFrom(chunkId);
-                if (chunkSize <= RiffMetadata.MaximumChunkBytes)
+                if (metadata.ShouldRead(id, chunkSize))
                 {
                     fs.Position = chunkStart;
                     metadata.Add(id, br.ReadBytes((int)chunkSize));
@@ -218,6 +233,7 @@ public static class WavCodec
             FilePath = path,
             Title = Path.GetFileName(path),
             Riff = metadata,
+            RequiresSaveAs = requiresSaveAs || metadata.SkippedAncillaryData,
             DiscSignalState = DiscSignalMetadata.Read(metadata),
         };
     }
@@ -292,12 +308,13 @@ public static class WavCodec
         int framesPerBlock = Math.Max(1, Math.Min(frames, targetBlockBytes / blockAlign));
         var block = new byte[framesPerBlock * blockAlign];
 
-        for (int frameOffset = 0; frameOffset < frames; frameOffset += framesPerBlock)
+        for (int frameOffset = 0; frameOffset < frames;)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int blockFrames = Math.Min(framesPerBlock, frames - frameOffset);
             FillBlock(reader, block, blockFrames * blockAlign);
             Decode(block, format, bits, channels, blockFrames, frameOffset, destination, cancellationToken);
+            frameOffset += blockFrames;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -435,7 +452,12 @@ public static class WavCodec
         RiffMetadata metadata = DiscSignalMetadata.Write(
             doc.Riff is { IsAiff: false } carried ? carried : new RiffMetadata(),
             doc.DiscSignalState);
-        if (markers is { Count: > 0 })
+        if (markers is { Count: 0 })
+        {
+            metadata.Remove("cue ");
+            metadata.RemoveList("adtl");
+        }
+        else if (markers is { Count: > 0 })
         {
             // Written into the file rather than only into the sidecar. A .wlmeta.json is invisible
             // to every other program and is lost the moment the WAV is copied on its own, so a set
@@ -479,6 +501,9 @@ public static class WavCodec
         long riffSize = rf64 ? bodySize + 8 + Ds64FixedBytes : bodySize;
 
         string finalPath = Path.GetFullPath(path);
+        if (doc.RequiresSaveAs && doc.FilePath is { } original &&
+            Path.GetFullPath(original).Equals(finalPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Save to a different file to preserve the source.");
         string directory = Path.GetDirectoryName(finalPath)
             ?? throw new InvalidOperationException("The WAV output path has no directory.");
         string stagePath = Path.Combine(directory,

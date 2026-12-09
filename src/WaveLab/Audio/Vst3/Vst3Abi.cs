@@ -196,7 +196,7 @@ internal static class Vst3Abi
     /// <summary>Parameter flags worth acting on.</summary>
     public const int ParamCanAutomate = 1 << 0;
     public const int ParamIsReadOnly = 1 << 1;
-    public const int ParamIsList = 1 << 2;
+    public const int ParamIsList = 1 << 3;
     public const int ParamIsHidden = 1 << 4;
     public const int ParamIsProgramChange = 1 << 15;
     public const int ParamIsBypass = 1 << 16;

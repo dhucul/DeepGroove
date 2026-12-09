@@ -53,6 +53,7 @@ public static class Fft
     public static int NextPowerOfTwo(int value)
     {
         if (value <= 1) return 1;
+        if (value > 1 << 30) throw new ArgumentOutOfRangeException(nameof(value));
         return (int)BitOperations.RoundUpToPowerOf2((uint)value);
     }
 
@@ -65,10 +66,19 @@ public static class Fft
     public static void Inverse(float[] re, float[] im) => TransformFloat(re, im, inverse: true);
 
     /// <summary>Forward transform in place over double-precision data.</summary>
-    public static void Forward(double[] re, double[] im) => Transform(re, im, re.Length, inverse: false);
+    public static void Forward(double[] re, double[] im) => TransformDouble(re, im, inverse: false);
 
     /// <summary>Inverse transform in place over double-precision data, normalized by 1/N.</summary>
-    public static void Inverse(double[] re, double[] im) => Transform(re, im, re.Length, inverse: true);
+    public static void Inverse(double[] re, double[] im) => TransformDouble(re, im, inverse: true);
+
+    private static void TransformDouble(double[] re, double[] im, bool inverse)
+    {
+        ArgumentNullException.ThrowIfNull(re);
+        ArgumentNullException.ThrowIfNull(im);
+        if (re.Length != im.Length)
+            throw new ArgumentException("Real and imaginary buffers must be the same length.", nameof(im));
+        Transform(re, im, re.Length, inverse);
+    }
 
     private static void TransformFloat(float[] re, float[] im, bool inverse)
     {
@@ -245,7 +255,7 @@ public static class Fft
     /// </summary>
     private static void Bluestein(double[] re, double[] im, int n)
     {
-        int m = NextPowerOfTwo(2 * n - 1);
+        int m = NextPowerOfTwo(checked(2 * n - 1));
 
         var chirpRe = new double[n];
         var chirpIm = new double[n];
@@ -322,9 +332,6 @@ public static class Fft
         return w;
     }
 
-    [ThreadStatic] private static float[]? _magnitudeWindowSource;
-    [ThreadStatic] private static int _magnitudeWindowCount;
-    [ThreadStatic] private static double _magnitudeWindowSum;
     [ThreadStatic] private static float[]? _magnitudeBinRe;
     [ThreadStatic] private static float[]? _magnitudeBinIm;
     [ThreadStatic] private static float[]? _magnitudeWindowed;
@@ -342,19 +349,11 @@ public static class Fft
         float[] binIm = RentFloat(ref _magnitudeBinIm, bins);
         float[] windowed = RentFloat(ref _magnitudeWindowed, n);
 
-        double windowSum;
-        if (ReferenceEquals(_magnitudeWindowSource, window) && _magnitudeWindowCount == n)
+        double windowSum = 0;
+        for (int i = 0; i < n; i++)
         {
-            windowSum = _magnitudeWindowSum;
-            for (int i = 0; i < n; i++) windowed[i] = samples[i] * window[i];
-        }
-        else
-        {
-            windowSum = 0;
-            for (int i = 0; i < n; i++) { windowed[i] = samples[i] * window[i]; windowSum += window[i]; }
-            _magnitudeWindowSource = window;
-            _magnitudeWindowCount = n;
-            _magnitudeWindowSum = windowSum;
+            windowed[i] = samples[i] * window[i];
+            windowSum += window[i];
         }
 
         RealForward(windowed.AsSpan(0, n), binRe, binIm);
@@ -363,6 +362,7 @@ public static class Fft
         for (int i = 0; i < outDb.Length && i < n / 2; i++)
         {
             double mag = Math.Sqrt(binRe[i] * binRe[i] + binIm[i] * binIm[i]) * norm;
+            if (i == 0) mag *= 0.5; // DC has no negative-frequency partner.
             outDb[i] = (float)(20 * Math.Log10(Math.Max(1e-9, mag)));
         }
     }
@@ -371,6 +371,7 @@ public static class Fft
 
     private static double[] Rent(ref double[]? slot, int size)
     {
+        if (size > MaximumCachedPlanSize) return new double[size];
         double[]? buffer = slot;
         if (buffer is null || buffer.Length < size) slot = buffer = new double[size];
         return buffer;
@@ -378,6 +379,7 @@ public static class Fft
 
     private static float[] RentFloat(ref float[]? slot, int size)
     {
+        if (size > MaximumCachedPlanSize) return new float[size];
         float[]? buffer = slot;
         if (buffer is null || buffer.Length < size) slot = buffer = new float[size];
         return buffer;

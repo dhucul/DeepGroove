@@ -66,6 +66,10 @@ public static class AudioExporter
         if (targetRate < 0) throw new ArgumentOutOfRangeException(nameof(targetRate));
         cancellationToken.ThrowIfCancellationRequested();
 
+        string finalPath = Path.GetFullPath(path);
+        if (doc.RequiresSaveAs && doc.FilePath is { } original &&
+            Path.GetFullPath(original).Equals(finalPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Export to a different file to preserve the source.");
         var source = doc.Channels.ToArray();
         if (source.Length == 0)
             throw new InvalidOperationException("Cannot export a document with no audio channels.");
@@ -89,7 +93,6 @@ public static class AudioExporter
             rate = targetRate;
         }
 
-        string finalPath = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(finalPath)
             ?? throw new InvalidOperationException("The export path has no directory.");
         string extension = Path.GetExtension(finalPath);

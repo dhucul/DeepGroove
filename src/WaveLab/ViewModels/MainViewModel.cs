@@ -2923,13 +2923,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // skip documents whose content hasn't changed since the last autosave
-        var dirty = AudioDocuments.Where(d => d.IsDirty && d.Doc.Length > 0
+        var dirty = AudioDocuments.Where(d => d.IsDirty
             && (!_autosavedVersions.TryGetValue(d.Doc.SessionId, out var savedVersion)
                 || savedVersion != (d.Doc.EditVersion, d.MarkersVersion))).ToList();
         if (dirty.Count == 0) { Raise(nameof(StatusAutosave)); return; }
 
         // Snapshot audio references and metadata together on the UI thread. Marker-only edits on a
         // pathless generated document must advance recovery even when its audio version did not.
+        long recoveryGeneration = AutosaveService.CaptureGeneration();
         var snapshots = dirty.Select(d => new AutosaveService.DocumentSnapshot(
             SnapshotDoc(d.Doc), d.Doc.SessionId, MarkerSnapshot(d), RegionSnapshot(d))).ToList();
 
@@ -2937,7 +2938,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             (Id: d.Doc.SessionId, Audio: d.Doc.EditVersion, Markers: d.MarkersVersion)).ToList();
         _autosaveTask = Task.Run(() =>
         {
-            int saved = AutosaveService.RunNow(snapshots);
+            int saved = AutosaveService.RunNow(snapshots, recoveryGeneration, CancellationToken.None);
             // only record versions as autosaved if the whole batch made it to disk —
             // a failed write retries on the next tick instead of silently going stale
             if (saved == versions.Count)

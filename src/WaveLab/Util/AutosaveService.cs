@@ -31,6 +31,7 @@ public static class AutosaveService
         public string AutosaveFile { get; set; } = "";
         public string Title { get; set; } = "";
         public string? OriginalPath { get; set; }
+        public bool HasAiffMetadata { get; set; }
         public int? SourceBitDepth { get; set; }
         public bool? Dither16BitOnSave { get; set; }
         public bool? RequiresSaveAs { get; set; }
@@ -47,6 +48,17 @@ public static class AutosaveService
             document.SourceBitDepth = entry.SourceBitDepth.Value;
         if (entry.Dither16BitOnSave is { } dither) document.Dither16BitOnSave = dither;
         if (entry.RequiresSaveAs is { } saveAs) document.RequiresSaveAs = saveAs;
+        if (entry.HasAiffMetadata)
+        {
+            if (!IsAutosavePath(entry.AutosaveFile, out string audioPath))
+                throw new InvalidDataException("Invalid AIFF recovery path.");
+            document.Riff = AiffCodec.Load(audioPath + ".aiff").Riff;
+        }
+        else if (Path.GetExtension(entry.OriginalPath)?.ToLowerInvariant() is ".aif" or ".aiff" or ".aifc")
+        {
+            // Older snapshots cannot restore the source's ancillary chunks.
+            document.RequiresSaveAs = true;
+        }
     }
 
     public static int RunNow(IEnumerable<(AudioDocument Doc, Guid Id)> dirtyDocs,
@@ -56,11 +68,18 @@ public static class AutosaveService
     /// <summary>Write every supplied document; returns how many were atomically published.</summary>
     public static int RunNow(IEnumerable<DocumentSnapshot> dirtyDocs,
         CancellationToken cancellationToken = default)
+        => RunNow(dirtyDocs, CaptureGeneration(), cancellationToken);
+
+    internal static long CaptureGeneration()
+    {
+        lock (ManifestLock) return _mutationGeneration;
+    }
+
+    internal static int RunNow(IEnumerable<DocumentSnapshot> dirtyDocs, long mutationGeneration,
+        CancellationToken cancellationToken)
     {
         var inputs = dirtyDocs.ToList();
         var payload = new List<(string File, DocumentSnapshot Snapshot)>();
-        long mutationGeneration;
-        lock (ManifestLock) mutationGeneration = _mutationGeneration;
 
         try
         {
@@ -72,6 +91,15 @@ public static class AutosaveService
                 payload.Add((file, input));
                 WavCodec.Save(input.Doc, file, 32, dither: false, cancellationToken,
                     markers: input.Markers);
+                if (input.Doc.Riff.IsAiff)
+                {
+                    // Only the ancillary chunks go here. Samples stay lossless in the float WAV.
+                    var metadataDoc = AudioDocument.CreateEmpty(input.Doc.SampleRate, 1);
+                    metadataDoc.Riff = input.Doc.Riff;
+                    metadataDoc.DiscSignalState = input.Doc.DiscSignalState;
+                    AiffCodec.Save(metadataDoc, file + ".aiff", 16, false, cancellationToken,
+                        markers: input.Markers);
+                }
             }
             cancellationToken.ThrowIfCancellationRequested();
             lock (ManifestLock)
@@ -96,6 +124,7 @@ public static class AutosaveService
                         AutosaveFile = file,
                         Title = input.Doc.Title,
                         OriginalPath = input.Doc.FilePath,
+                        HasAiffMetadata = input.Doc.Riff.IsAiff,
                         SourceBitDepth = input.Doc.SourceBitDepth,
                         Dither16BitOnSave = input.Doc.Dither16BitOnSave,
                         RequiresSaveAs = input.Doc.RequiresSaveAs,
@@ -322,6 +351,7 @@ public static class AutosaveService
     {
         if (!IsAutosavePath(path, out string fullPath)) return;
         if (File.Exists(fullPath)) File.Delete(fullPath);
+        File.Delete(fullPath + ".aiff");
     }
 
     private static void DeleteEmptySessionDirectory(string directory)

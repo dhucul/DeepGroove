@@ -111,6 +111,18 @@ public sealed class RiffMetadata
 
     public IReadOnlyList<RiffChunk> Chunks => _chunks;
 
+    public bool SkippedAncillaryData { get; private set; }
+
+    // Decide before reading the payload so skipped chunks consume no buffer.
+    internal bool ShouldRead(string id, long length)
+    {
+        if (_owned.Contains(id)) return false;
+        if (length <= MaximumChunkBytes && _chunks.Count < MaximumChunkCount &&
+            length <= MaximumTotalBytes - _carriedBytes) return true;
+        SkippedAncillaryData = true;
+        return false;
+    }
+
     public bool IsEmpty => _chunks.Count == 0;
 
     /// <summary>Total bytes these chunks add to a file, headers and padding included.</summary>
@@ -269,7 +281,7 @@ public sealed class RiffMetadata
 
     public RiffMetadata Clone()
     {
-        var copy = new RiffMetadata(_bigEndian);
+        var copy = new RiffMetadata(_bigEndian) { SkippedAncillaryData = SkippedAncillaryData };
         foreach (RiffChunk chunk in _chunks)
         {
             copy._chunks.Add(new RiffChunk(chunk.Id, (byte[])chunk.Data.Clone()));

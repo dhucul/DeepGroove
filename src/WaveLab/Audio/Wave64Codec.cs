@@ -97,6 +97,8 @@ public static class Wave64Codec
         ushort format = 0;
         int channels = 0, sampleRate = 0, bits = 0;
         long dataStart = -1, dataBytes = 0;
+        uint declaredByteRate = 0;
+        ushort declaredAlign = 0;
         DiscSignalState discSignalState = DiscSignalState.Unknown;
 
         long position = FileHeaderBytes;
@@ -116,13 +118,13 @@ public static class Wave64Codec
             if (size < ChunkHeaderBytes)
                 throw new InvalidDataException($"A Wave64 chunk states an impossible size of {size}.");
             long payload = size - ChunkHeaderBytes;
-            if (position + size > stream.Length)
+            if (size > limit - position)
             {
                 // A truncated data chunk is still worth what survived of it; anything else is not.
                 if (id == DataGuid)
                 {
                     dataStart = position + ChunkHeaderBytes;
-                    dataBytes = stream.Length - dataStart;
+                    dataBytes = limit - dataStart;
                     break;
                 }
                 throw new InvalidDataException("The Wave64 file ends inside a chunk.");
@@ -134,16 +136,21 @@ public static class Wave64Codec
                 format = reader.ReadUInt16();
                 channels = reader.ReadUInt16();
                 sampleRate = reader.ReadInt32();
-                reader.ReadInt32();                 // average bytes per second, derivable
-                reader.ReadUInt16();                // block align, derivable
+                declaredByteRate = reader.ReadUInt32();
+                declaredAlign = reader.ReadUInt16();
                 bits = reader.ReadUInt16();
 
-                if (format == FormatExtensible && payload >= 40)
+                if (format == FormatExtensible)
                 {
-                    reader.ReadUInt16();            // cbSize
-                    reader.ReadUInt16();            // valid bits per sample
+                    if (payload < 40) throw new InvalidDataException("Truncated extensible Wave64 format.");
+                    int extension = reader.ReadUInt16();
+                    int validBits = reader.ReadUInt16();
+                    if (extension < 22 || 18 + extension > payload || validBits < 1 || validBits > bits)
+                        throw new InvalidDataException("Invalid extensible Wave64 precision or length.");
                     reader.ReadUInt32();            // channel mask
                     Guid sub = ReadGuid(reader);
+                    if (sub == IeeeFloatSubFormat && validBits != bits)
+                        throw new InvalidDataException("Invalid floating-point precision.");
                     format = sub == IeeeFloatSubFormat ? FormatIeeeFloat
                         : sub == PcmSubFormat ? FormatPcm
                         : throw new InvalidDataException(
@@ -163,7 +170,10 @@ public static class Wave64Codec
                     discSignalState = (DiscSignalState)state;
             }
 
-            position += size + PadTo(size);
+            position += size;
+            long padding = PadTo(size);
+            if (padding > limit - position) break;
+            position += padding;
         }
 
         if (channels <= 0 || sampleRate <= 0 || bits <= 0)
@@ -172,7 +182,10 @@ public static class Wave64Codec
             throw new InvalidDataException("The Wave64 file has no 'data' chunk.");
 
         int blockAlign = channels * (bits / 8);
-        if (blockAlign <= 0) throw new InvalidDataException("The Wave64 format describes no samples.");
+        bool supported = format == FormatPcm && bits is 16 or 24 or 32 ||
+                         format == FormatIeeeFloat && bits is 32 or 64;
+        if (!supported || blockAlign != declaredAlign || (long)sampleRate * blockAlign != declaredByteRate)
+            throw new InvalidDataException("Unsupported or inconsistent Wave64 sample format.");
 
         long frames = dataBytes / blockAlign;
         if (frames > Array.MaxLength)
@@ -241,13 +254,22 @@ public static class Wave64Codec
         int channels = source.Count;
         if (channels <= 0) throw new ArgumentException("The document has no channels.", nameof(doc));
 
-        int frames = doc.Length;
+        int frames = source[0].Length;
+        int sampleRate = doc.SampleRate;
         int bytesPerSample = bitDepth / 8;
+        if (channels > ushort.MaxValue / bytesPerSample)
+            throw new InvalidOperationException("Wave64 block alignment exceeds 16 bits.");
         int blockAlign = channels * bytesPerSample;
+        long byteRate = (long)sampleRate * blockAlign;
+        if (byteRate > uint.MaxValue)
+            throw new InvalidOperationException("Wave64 byte rate exceeds 32 bits.");
         long dataBytes = (long)frames * blockAlign;
         bool isFloat = bitDepth == 32;
 
         string finalPath = Path.GetFullPath(path);
+        if (doc.RequiresSaveAs && doc.FilePath is { } original &&
+            Path.GetFullPath(original).Equals(finalPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Save to a different file to preserve the source.");
         string directory = Path.GetDirectoryName(finalPath)
             ?? throw new InvalidOperationException("The Wave64 output path has no directory.");
 
@@ -285,8 +307,8 @@ public static class Wave64Codec
                 writer.Write(fmtSize);
                 writer.Write(isFloat ? FormatIeeeFloat : FormatPcm);
                 writer.Write((ushort)channels);
-                writer.Write(doc.SampleRate);
-                writer.Write(doc.SampleRate * blockAlign);
+                writer.Write(sampleRate);
+                writer.Write((uint)byteRate);
                 writer.Write((ushort)blockAlign);
                 writer.Write((ushort)bitDepth);
                 writer.Write((ushort)0);                       // cbSize
