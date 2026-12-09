@@ -6,7 +6,7 @@ A sleek audio editor and mastering suite for Windows, built with WPF on .NET 10.
 
 ## Features
 
-**Lyrics & Speech (experimental)** — **Tools > Lyrics & Speech…** transcribes a song or selected passage privately on your PC. Fine-tuned vocal isolation and Whisper large-v3 produce editable timed lines with replay/loop, a vocals-only audio extraction to a new tab for Save As/Export, uncertain-line review, full-recording checks for omitted phrases, marked recovered words and alternate readings, language/spelling hints, GPU acceleration with CPU fallback, and TXT/LRC/SRT/JSON export. The engine and models are included in the Release application and installer; no separate setup, account, or first-use download is required. See the [quality limits and workflow](docs/lyrics-transcription.md). Export corrections before closing the audio tab.
+**Lyrics & Speech (experimental)** — **Tools > Lyrics & Speech…** transcribes a song or selected passage privately on your PC. Fine-tuned vocal isolation and Whisper large-v3 produce editable timed lines with replay/loop, a vocals-only audio extraction to a new tab for Save As/Export, uncertain-line review, full-recording checks for omitted phrases, marked recovered words and alternate readings, language/spelling hints, GPU acceleration with CPU fallback, and TXT/LRC/SRT/JSON export. Windows installer users can add the optional engine and models by running **Start > Deep Groove > Set up Lyrics and Speech** once while online. See the [quality limits and workflow](docs/lyrics-transcription.md). Export corrections before closing the audio tab.
 
 **Formats & files** — sample-accurate WAV (16/24-bit PCM and 32-bit IEEE float) and AIFF/AIFF-C import, with native classic AIFF 16/24/32-bit PCM output, explicit dithered or undithered 16-bit output and Open As conversion to 16/24/32-bit; uncompressed DSD64/DSD128 import from DSF and DSDIFF with filtered 44.1 kHz floating-point working conversion; MP3/FLAC/M4A/WMA import; direct CD-DA track discovery, selection, extraction and import from Windows optical drives; export to WAV, AIFF, MP3, AAC, WMA and FLAC (where Windows provides the encoder) with bitrate choice, sample-rate conversion and selection-only export; batch converter with LUFS/peak normalization and effect-chain processing; recent files, session restore, autosave with crash recovery. AIFF-C and DSD are import-only. Classic AIFF can be saved in place when its ancillary chunks were retained. AIFF-C imports and files with skipped ancillary chunks require a different output path; a DSD source always opens as a new PCM working copy and is never overwritten.
 
@@ -27,6 +27,18 @@ A sleek audio editor and mastering suite for Windows, built with WPF on .NET 10.
 **Workflow** — advanced audio-hardware settings with explicit or Windows-role-following input/output routing, WASAPI shared/exclusive modes, event/poll scheduling, independent 3–500 ms playback/capture buffer requests, live endpoint format/period/volume/exclusive-rate diagnostics, refresh, a non-destructive output-path tone test and a discard-only input peak/RMS test; autosave and export defaults with restore-defaults; searchable command palette (Ctrl+Shift+P); window placement memory; CPU/RAM readouts; drag-and-drop and command-line file open.
 
 **Finding a stubborn ringing click** — roughly select up to 10 seconds around the sound, then use **Find defect** beside **Heal** (also in the Restore menu). It highlights a possible time/frequency repair area and zooms to it in the split view. Listen, then press **Heal** to apply an undoable repair. Find defect only selects; it does not change the recording.
+
+## Windows installer
+
+Run `DeepGroove-Setup-<version>.exe` to install the editor. For transcription and vocal isolation, choose **Start > Deep Groove > Set up Lyrics and Speech**. This downloads several gigabytes of pretrained models and prepares the runtime for your Windows account. Reopen **Tools > Lyrics & Speech** when setup finishes. Subsequent transcription works offline.
+
+To build the single-file installer from source on Windows x64, install the .NET 10 SDK and Inno Setup 7, then run the following from the repository root.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\Build-Installer.ps1
+```
+
+The distributable EXE is in `installer\Output\Standalone\`. Attach that file to a GitHub Release. The generated files are already excluded from Git.
 
 ## Building
 

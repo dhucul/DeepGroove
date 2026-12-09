@@ -49,6 +49,19 @@ public sealed class LyricsBundleTests : IDisposable
     }
 
     [Fact]
+    public void StandaloneInstallerUsesTheCurrentUsersCompletedBundle()
+    {
+        string userRoot = Path.Combine(_directory, "user");
+        Directory.CreateDirectory(userRoot);
+        Directory.Move(Bundle, Path.Combine(userRoot, "Engine"));
+        var engine = new LyricsEngine(userRoot, Assets);
+        Assert.True(engine.IsReady);
+        Assert.Equal(Path.Combine(userRoot, "Engine", "models"), engine.EnvironmentVariables()["HF_HOME"]);
+        File.WriteAllText(Path.Combine(userRoot, "Engine", "setup.pending"), "");
+        Assert.False(engine.IsReady);
+    }
+
+    [Fact]
     public void RelocatingTheProgramDoesNotDependOnAbsoluteSetupPaths()
     {
         string relocated = Path.Combine(_directory, "another folder");
@@ -86,7 +99,7 @@ public sealed class LyricsBundleTests : IDisposable
                 Assert.Null(window.FindName("setupButton"));
                 Assert.True(((Button)window.FindName("transcribeButton")).IsEnabled);
                 Assert.True(((Button)window.FindName("vocalsButton")).IsEnabled);
-                Assert.Contains("built into", ((TextBlock)window.FindName("engineLabel")).Text);
+                Assert.Contains("offline", ((TextBlock)window.FindName("engineLabel")).Text);
             });
         });
     }

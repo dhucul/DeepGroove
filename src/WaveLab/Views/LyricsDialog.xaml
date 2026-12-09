@@ -68,7 +68,7 @@
                     <StackPanel Margin="0,0,20,0">
                         <TextBlock Text="PRIVATE, ON YOUR PC" Style="{StaticResource UpperLabel}"/>
                         <TextBlock x:Name="engineLabel" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                        <TextBlock Text="Vocal isolation and transcription run on your PC. No account, setup, or Internet connection is needed. CPU processing can take longer than the song."
+                        <TextBlock Text="Vocal isolation and transcription run on your PC. After one-time setup, both work offline. CPU processing can take longer than the song."
                                    TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,5,0,0"/>
                     </StackPanel>
                 </Grid>

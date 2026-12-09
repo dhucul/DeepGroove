@@ -85,8 +85,8 @@ public partial class LyricsDialog : Window
     private void RefreshControls()
     {
         bool ready = _engine.IsReady;
-        engineLabel.Text = ready ? "Ready to transcribe · built into Deep Groove."
-            : "Transcription files are missing from this installation. Reinstall Deep Groove or rebuild the complete Release app.";
+        engineLabel.Text = ready ? "Ready to transcribe offline."
+            : LyricsEngine.SetupHint;
         optionsPanel.IsEnabled = correctionPanel.IsEnabled = !Busy;
         transcribeButton.IsEnabled = vocalsButton.IsEnabled = ready && !Busy;
         cancelButton.IsEnabled = Busy;

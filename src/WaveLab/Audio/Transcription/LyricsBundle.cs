@@ -14,11 +14,12 @@ internal static class LyricsBundle
         public Dictionary<string, long> RequiredFiles { get; set; } = [];
     }
 
-    public static bool IsReady(string assets)
+    public static bool IsReady(string assets, string directory)
     {
         try
         {
-            string bundle = Path.GetFullPath(Path.Combine(assets, "Engine"));
+            string bundle = Path.GetFullPath(directory);
+            if (File.Exists(Path.Combine(bundle, "setup.pending"))) return false;
             string manifestPath = Path.Combine(bundle, "bundle.json");
             if (!File.Exists(manifestPath) || new FileInfo(manifestPath).Length > 1_000_000) return false;
             var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath), LyricsTranscript.JsonOptions);

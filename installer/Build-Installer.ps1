@@ -29,7 +29,7 @@ $installerDirectory = $PSScriptRoot
 $repositoryRoot = Split-Path -Parent $installerDirectory
 $projectPath = Join-Path $repositoryRoot 'src\WaveLab\WaveLab.csproj'
 $innoScriptPath = Join-Path $installerDirectory 'WaveLab.iss'
-$publishDirectory = Join-Path $repositoryRoot 'artifacts\publish'
+$publishDirectory = Join-Path $repositoryRoot 'artifacts\publish-standalone'
 $buildDirectory = Join-Path $repositoryRoot 'artifacts\build'
 $releaseExecutable = Join-Path $repositoryRoot 'src\WaveLab\bin\Release\net10.0-windows\WaveLab.exe'
 
@@ -76,25 +76,29 @@ if ($isccVersionExitCode -ne 0 -or $reportedIsccVersion -notmatch '^7(?:\.|$)') 
     throw "Building Deep Groove requires Inno Setup 7; $IsccPath reports $reportedIsccVersion."
 }
 
-$expectedInstaller = Join-Path $installerDirectory "Output\DeepGroove-Setup-$installerVersion.exe"
+$expectedInstaller = Join-Path $installerDirectory "Output\Standalone\DeepGroove-Setup-$installerVersion.exe"
 
 Push-Location $repositoryRoot
 try {
-    & dotnet test 'tests\WaveLab.Tests\WaveLab.Tests.csproj' --no-restore `
+    & dotnet test 'tests\WaveLab.Tests\WaveLab.Tests.csproj' `
         --filter 'FullyQualifiedName~InstallerVersionTests'
     if ($LASTEXITCODE -ne 0) { throw "Installer version validation failed with exit code $LASTEXITCODE." }
 
     # Keep the ordinary Visual Studio Release output current as well as the private payload used by
     # Inno Setup. Rebuild (rather than an incremental build) also refreshes the app host timestamp,
     # making it unambiguous which program belongs to this installer run.
-    & dotnet build $projectPath -c Release --no-restore --target Rebuild
+    & dotnet build $projectPath -c Release -p:SkipLyricsBundle=true --target Rebuild
     if ($LASTEXITCODE -ne 0) { throw "Visual Studio Release build failed with exit code $LASTEXITCODE." }
 
+    $resolvedPublish = [IO.Path]::GetFullPath($publishDirectory)
+    if ((Split-Path -Parent $resolvedPublish) -ne (Join-Path $repositoryRoot 'artifacts')) {
+        throw "Unexpected publish directory: $resolvedPublish"
+    }
     if (Test-Path -LiteralPath $publishDirectory) {
         Remove-Item -LiteralPath $publishDirectory -Recurse -Force
     }
 
-    & dotnet publish $projectPath -c Release -r win-x64 --self-contained true `
+    & dotnet publish $projectPath -c Release -r win-x64 --self-contained true -p:SkipLyricsBundle=true `
         -o $publishDirectory --artifacts-path $buildDirectory
     if ($LASTEXITCODE -ne 0) { throw "Release publish failed with exit code $LASTEXITCODE." }
 

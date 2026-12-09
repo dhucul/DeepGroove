@@ -16,26 +16,28 @@ public sealed class LyricsEngine
     private readonly string _assets;
     private readonly string _bundle;
     private readonly Func<IReadOnlyList<string>, CancellationToken, Task>? _runWorker;
+    internal const string SetupHint = "Open Set up Lyrics and Speech in the Deep Groove Start menu folder, then reopen this dialog.";
     private string Python => Path.Combine(_bundle, "python", "python.exe");
 
     public LyricsEngine(string? root = null, string? assets = null)
     {
         _root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WaveLab", "Lyrics");
         _assets = assets ?? Path.Combine(AppContext.BaseDirectory, "Transcription");
-        _bundle = Path.Combine(_assets, "Engine");
+        string bundled = Path.Combine(_assets, "Engine");
+        _bundle = LyricsBundle.IsReady(_assets, bundled) ? bundled : Path.Combine(_root, "Engine");
     }
 
     internal LyricsEngine(string root, string assets, Func<IReadOnlyList<string>, CancellationToken, Task> runWorker)
         : this(root, assets) => _runWorker = runWorker;
 
-    public bool IsReady => LyricsBundle.IsReady(_assets);
+    public bool IsReady => LyricsBundle.IsReady(_assets, _bundle);
     private string CacheIdentity => $"{Path.GetFullPath(_bundle)}|{File.GetLastWriteTimeUtc(Path.Combine(_bundle, "bundle.json")).Ticks}|htdemucs_ft-2-0.5-7-v1";
 
     public async Task<LyricsTranscript> TranscribeAsync(float[][] channels, int rate, int start, int count,
         string title, int editVersion, LyricsOptions options, IProgress<LyricsProgress> progress, CancellationToken token,
         LyricsVocalCache? vocalCache = null)
     {
-        if (!IsReady) throw new InvalidOperationException("This installation is missing its built-in transcription files. Reinstall Deep Groove or rebuild the complete Release application.");
+        if (!IsReady) throw new InvalidOperationException(SetupHint);
         if (options.Model is not ("large-v3" or "turbo")) throw new ArgumentException("Choose one of the supported speech models.");
         if (options.Hints.Length > 500) throw new ArgumentException("Keep spelling hints under 500 characters.");
         string working = Path.Combine(_root, "jobs", Guid.NewGuid().ToString("N"));
@@ -93,7 +95,7 @@ public sealed class LyricsEngine
         string title, bool cpuOnly, IProgress<LyricsProgress> progress, CancellationToken token,
         LyricsVocalCache? vocalCache = null, int editVersion = 0)
     {
-        if (!IsReady) throw new InvalidOperationException("This installation is missing its built-in transcription files. Reinstall Deep Groove or rebuild the complete Release application.");
+        if (!IsReady) throw new InvalidOperationException(SetupHint);
         var cached = vocalCache?.Find(channels, rate, editVersion, start, count, cpuOnly, CacheIdentity);
         if (cached != null)
         {

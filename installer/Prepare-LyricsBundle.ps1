@@ -1,6 +1,6 @@
-<# Builds the transcription payload as part of a Release build. End users run no setup. #>
+<# Builds the transcription payload for a Release build or for the current Windows user. #>
 [CmdletBinding()]
-param([string] $BundleDirectory, [string] $ExistingBundleDirectory)
+param([string] $BundleDirectory, [string] $ExistingBundleDirectory, [switch] $ForCurrentUser)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -10,9 +10,21 @@ $OutputEncoding = [Console]::OutputEncoding
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1')
 $repository = Split-Path -Parent $PSScriptRoot
-if (-not $BundleDirectory) { $BundleDirectory = Join-Path $repository 'artifacts\lyrics-bundle' }
+if ($ForCurrentUser) {
+    $assets = $PSScriptRoot
+    $userRoot = Join-Path $env:LOCALAPPDATA 'WaveLab\Lyrics'
+    $toolsDirectory = Join-Path $userRoot 'setup-cache'
+    $BundleDirectory = Join-Path $userRoot 'Engine'
+    New-Item -ItemType Directory -Path $toolsDirectory -Force | Out-Null
+    # The separate setup process owns this handle until it exits, even after an interruption.
+    $setupLock = [IO.File]::Open((Join-Path $toolsDirectory 'setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+} else {
+    $assets = Join-Path $repository 'src\WaveLab\Transcription'
+    $toolsDirectory = Join-Path $repository 'artifacts\lyrics-build-tools'
+    if (-not $BundleDirectory) { $BundleDirectory = Join-Path $repository 'artifacts\lyrics-bundle' }
+}
 $BundleDirectory = [IO.Path]::GetFullPath($BundleDirectory)
-$requirements = Join-Path $repository 'src\WaveLab\Transcription\requirements.txt'
+$requirements = Join-Path $assets 'requirements.txt'
 $fingerprint = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).Hash
 function Get-SourceHash([string] $Path) {
     # Git's Windows checkout can change LF to CRLF without changing the recipe.
@@ -24,7 +36,8 @@ function Get-SourceHash([string] $Path) {
 $buildFingerprint = $fingerprint + ':' + (Get-SourceHash $PSCommandPath) + ':' +
     (Get-SourceHash (Join-Path $PSScriptRoot 'prepare_bundle.py'))
 $manifest = Join-Path $BundleDirectory 'bundle.json'
-if (Test-Path -LiteralPath $manifest) {
+$pending = Join-Path $BundleDirectory 'setup.pending'
+if ((Test-Path -LiteralPath $manifest) -and -not (Test-Path -LiteralPath $pending)) {
     try {
         $state = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
         $complete = $state.schema_version -eq 1 -and $state.requirements_sha256 -eq $fingerprint -and $state.build_fingerprint -eq $buildFingerprint
@@ -37,8 +50,8 @@ if (Test-Path -LiteralPath $manifest) {
     } catch { Write-Host 'Rebuilding the incomplete lyrics bundle.' }
 }
 
-$toolsDirectory = Join-Path $repository 'artifacts\lyrics-build-tools'
 New-Item -ItemType Directory -Path $toolsDirectory,$BundleDirectory -Force | Out-Null
+if ($ForCurrentUser) { [IO.File]::WriteAllText($pending, '') }
 # Keep the old manifest as a receipt for reusable model files. The Python builder
 # replaces it atomically only after all files have been prepared successfully.
 $uv = Join-Path $toolsDirectory 'uv-0.12.3.exe'
@@ -88,12 +101,16 @@ if ($ExistingBundleDirectory) {
     $existingManifest = Join-Path $ExistingBundleDirectory 'bundle.json'
     if (Test-Path -LiteralPath $existingManifest) { $reuseArguments = @('--reuse-manifest', $existingManifest) }
 }
-& $python -I -B -X utf8 (Join-Path $repository 'installer\prepare_bundle.py') --bundle $BundleDirectory --requirements $requirements --build-fingerprint $buildFingerprint @reuseArguments
+& $python -I -B -X utf8 (Join-Path $PSScriptRoot 'prepare_bundle.py') --bundle $BundleDirectory --requirements $requirements --build-fingerprint $buildFingerprint @reuseArguments
 if ($LASTEXITCODE -ne 0) { throw 'Could not bundle the transcription models.' }
 $env:HF_HOME = Join-Path $BundleDirectory 'models'
 $env:HF_HUB_OFFLINE = '1'
-& $python -I -B -X utf8 (Join-Path $repository 'src\WaveLab\Transcription\lyrics_worker.py') --check
+& $python -I -B -X utf8 (Join-Path $assets 'lyrics_worker.py') --check
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -LiteralPath $manifest -Force
     throw 'The bundled engine failed its startup check.'
+}
+if ($ForCurrentUser) {
+    Remove-Item -LiteralPath $pending
+    $setupLock.Dispose()
 }

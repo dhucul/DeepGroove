@@ -1,9 +1,7 @@
 # Lyrics & Speech (experimental)
 
 Open a song, optionally select a difficult passage, and choose **Tools > Lyrics & Speech…**.
-Click **Transcribe**. The engine, vocal separator, and both speech models are included in
-the Release application and installer. There is no separate setup, account, API key, or
-first-use download. Transcription works offline; audio never leaves your computer.
+If you used the Windows installer, first run **Start > Deep Groove > Set up Lyrics and Speech** while online. It downloads several gigabytes and prepares the engine for your Windows account. Reopen the dialog and click **Transcribe**. Transcription works offline; audio never leaves your computer.
 
 The command also appears in the command palette. It reads the current audio, including
 unsaved edits, without changing the recording or applying the master rack.
@@ -143,9 +141,9 @@ are included; **CPU only** needs no reinstall. CPU processing, especially vocal 
 may take longer than the recording. Requests are limited to **30 minutes** to bound working
 memory and temporary disk use. Use selections for long recordings and album sides.
 
-Models and runtime files are part of the application's `Transcription\Engine` directory.
-Keep that directory with the executable when moving the program. Only temporary jobs and
-runtime caches go under `%LOCALAPPDATA%\WaveLab\Lyrics`; normal cancellation and completion
+The optional setup stores the engine under `%LOCALAPPDATA%\WaveLab\Lyrics\Engine` and its reusable downloads under `setup-cache` alongside it. To repair an interrupted setup, run the Start menu shortcut again. A complete developer Release build carries the models and runtime files in the application's `Transcription\Engine` directory.
+Keep that directory with the executable when moving the program. Temporary jobs and
+runtime caches also go under `%LOCALAPPDATA%\WaveLab\Lyrics`; normal cancellation and completion
 remove working audio. A system crash can leave files in its `jobs` directory. A missing or
 damaged payload reports an incomplete installation rather than offering a runtime download.
 
@@ -159,8 +157,7 @@ word. See [the evaluation](../training/lyrics/PHRASE-BOUNDARIES.md) for the meas
 ## Building and testing
 
 The ordinary **Release** build prepares the complete bundle and copies it into the normal
-`src\WaveLab\bin\Release\net10.0-windows` application folder. Publishing and the Windows
-installer include that same payload. The first developer build needs Internet access and
+`src\WaveLab\bin\Release\net10.0-windows` application folder. A normal Release publish includes that same payload. The installer build skips the bundle and packages the setup scripts. The first developer build needs Internet access and
 space for the runtime, models and download cache; subsequent unchanged builds reuse the
 verified bundle under `artifacts\lyrics-bundle`. Nothing is downloaded by the running app.
 
@@ -168,8 +165,7 @@ verified bundle under `artifacts\lyrics-bundle`. Nothing is downloaded by the ru
 standalone Python 3.11 distribution (not a virtual environment with absolute machine paths),
 the pinned CPU/CUDA dependencies, and pinned model revisions. Model-cache symlinks are
 materialized into ordinary files. Static compilation libraries are omitted; third-party
-licenses and model cards are retained. The installer uses data slices because the bundled
-models exceed a single installer executable's size limit.
+licenses and model cards are retained.
 
 ```powershell
 dotnet build src/WaveLab/WaveLab.csproj -c Release

@@ -10,7 +10,7 @@
 #define MyAppName "Deep Groove"
 #define MyAppVersion "3.0.6"
 #define MyAppExeName "WaveLab.exe"
-#define PublishDir "..\artifacts\publish"
+#define PublishDir "..\artifacts\publish-standalone"
 
 [Setup]
 AppId={{7C4B1F2E-63A8-4D9B-9E1C-2F8A5D0B7E43}
@@ -23,10 +23,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 SetupIconFile=..\src\WaveLab\Assets\wavelab.ico
 Compression=lzma2/max
 SolidCompression=yes
-; The bundled AI models exceed the single-executable installer size limit.
-DiskSpanning=yes
-DiskSliceSize=2000000000
-OutputDir=Output
+DiskSpanning=no
+OutputDir=Output\Standalone
 OutputBaseFilename=DeepGroove-Setup-{#MyAppVersion}
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
@@ -39,10 +37,14 @@ CloseApplications=yes
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "\Transcription\Engine\*"; Flags: recursesubdirs ignoreversion
+Source: "Prepare-LyricsBundle.ps1"; DestDir: "{app}\Transcription"; Flags: ignoreversion
+Source: "prepare_bundle.py"; DestDir: "{app}\Transcription"; Flags: ignoreversion
+Source: "SetUpLyrics.cmd"; DestDir: "{app}\Transcription"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\Set up Lyrics and Speech"; Filename: "{app}\Transcription\SetUpLyrics.cmd"; WorkingDir: "{app}\Transcription"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
